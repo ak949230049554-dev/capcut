@@ -1,17 +1,14 @@
-name: Build Android APK
+name: Build Native Android APK
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
 
-env:
-  CI: true
-
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout Repository
@@ -23,75 +20,44 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Setup Gradle Cache
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
 
-      - name: Unzip and Build Web App
+      - name: Unzip Native Android Project
         run: |
-          rm -rf app_src www
-          mkdir -p app_src www
-
+          rm -rf android_app
+          mkdir -p android_app
           ZIP_FILE=$(ls *.zip 2>/dev/null | head -n 1)
-          if [ -n "$ZIP_FILE" ]; then
-            echo "Unzipping $ZIP_FILE..."
-            unzip -oq "$ZIP_FILE" -d app_src
-          else
-            cp -r . app_src/ 2>/dev/null || true
-          fi
-
-          ZIP_PKG=$(find app_src -maxdepth 3 -name "package.json" | head -n 1)
-          if [ -n "$ZIP_PKG" ]; then
-            APP_DIR=$(dirname "$ZIP_PKG")
-            echo "Building React/Vite project in: $APP_DIR"
-            (
-              cd "$APP_DIR"
-              npm install --legacy-peer-deps --no-audit --no-fund --loglevel=error
-              npm run build || npx --yes vite build
-            )
-            if [ -d "$APP_DIR/dist" ]; then
-              cp -r "$APP_DIR/dist/." www/
-            elif [ -d "$APP_DIR/build" ]; then
-              cp -r "$APP_DIR/build/." www/
-            else
-              echo "Build folder not found!"
-              ls -la "$APP_DIR"
-              exit 1
-            fi
-          else
-            INDEX_PATH=$(find app_src -maxdepth 3 -name "index.html" | head -n 1)
-            if [ -n "$INDEX_PATH" ]; then
-              cp -r "$(dirname "$INDEX_PATH")/." www/
-            else
-              echo "index.html not found!"
-              exit 1
-            fi
-          fi
-
-      - name: Install Capacitor & Add Android
-        run: |
-          npm install @capacitor/core@6.1.2 @capacitor/cli@6.1.2 @capacitor/android@6.1.2 --no-audit --no-fund --loglevel=error
-          rm -rf android
-          npx --yes cap add android
-          npx --yes cap sync android
-
-      - name: Add Media Permissions
-        run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's|<application|<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n    <application|' "$MANIFEST"
+          echo "Unzipping: $ZIP_FILE"
+          unzip -oq "$ZIP_FILE" -d android_app
+          ls -la android_app
 
       - name: Build Debug APK
         run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --build-cache -x lint -x test
+          SETTINGS_FILE=$(find android_app -maxdepth 3 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle.kts nahi mili!"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Android Project Root: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          rm -f local.properties
+
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug --no-daemon --stacktrace
+          else
+            gradle assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CutPro-Studio-Debug-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: CutPulse-Native-APK
+          path: android_app/**/build/outputs/apk/debug/*.apk
