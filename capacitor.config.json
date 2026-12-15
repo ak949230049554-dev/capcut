@@ -1,8 +1,0 @@
-{
-  "appId": "com.cutpro.videoeditor",
-  "appName": "CutPro Studio",
-  "webDir": "www",
-  "server": {
-    "androidScheme": "https"
-  }
-}
